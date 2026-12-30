@@ -1,5 +1,7 @@
 package com.example.minishizuku;
 
+import android.content.AttributionSource;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
@@ -22,7 +24,9 @@ public class ServerMain {
                 @Override
                 public String exec(String command) {
                     try {
-                        java.lang.Process process = Runtime.getRuntime().exec(new String[]{"sh", "-c", command});
+                        ProcessBuilder pb = new ProcessBuilder("sh", "-c", command);
+                        pb.redirectErrorStream(true);
+                        java.lang.Process process = pb.start();
                         BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
                         StringBuilder output = new StringBuilder();
                         String line;
@@ -48,7 +52,6 @@ public class ServerMain {
                 }
             };
 
-            // Handshake: Send the binder to the running ContentProvider
             sendBinderToProvider(service);
 
             System.out.println("[MiniShizuku] Handshake OK. Entering event loop.");
@@ -65,7 +68,6 @@ public class ServerMain {
         Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         String authority = "com.example.minishizuku.bridge";
 
-        // Handle varying signatures of ActivityManager.getContentProviderExternal
         Method getContentProviderMethod = null;
         for (Method m : am.getClass().getDeclaredMethods()) {
             if (m.getName().equals("getContentProviderExternal")) {
@@ -93,27 +95,29 @@ public class ServerMain {
         Bundle bundle = new Bundle();
         bundle.putBinder("binder", binder);
 
-        // Dynamically invoke IContentProvider.call(...) regardless of Android version parameters
         boolean called = false;
-        for (Method m : provider.getClass().getDeclaredMethods()) {
-            if (m.getName().equals("call")) {
-                m.setAccessible(true);
-                Class<?>[] pTypes = m.getParameterTypes();
-                Object[] args = new Object[pTypes.length];
-                
-                // Populate arguments matching standard Android variants
-                for (int i = 0; i < pTypes.length; i++) {
-                    if (pTypes[i] == String.class) {
-                        if (i == 0 && pTypes.length <= 4) args[i] = "send_binder";
-                        else if (args[0] == null) args[i] = authority;
-                        else args[i] = "send_binder";
-                    } else if (pTypes[i] == Bundle.class) {
-                        args[i] = bundle;
-                    } else {
-                        args[i] = null;
-                    }
-                }
-                m.invoke(provider, args);
+        for (Method m : provider.getClass().getMethods()) {
+            if (!m.getName().equals("call")) continue;
+            Class<?>[] pTypes = m.getParameterTypes();
+
+            if (pTypes.length == 5 && pTypes[0].getName().equals("android.content.AttributionSource")
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AttributionSource source = new AttributionSource.Builder(Process.myUid())
+                        .setPackageName("com.android.shell")
+                        .build();
+                m.invoke(provider, source, authority, "send_binder", null, bundle);
+                called = true;
+                break;
+            } else if (pTypes.length == 5 && pTypes[0] == String.class) {
+                m.invoke(provider, "com.android.shell", authority, "send_binder", null, bundle);
+                called = true;
+                break;
+            } else if (pTypes.length == 4 && pTypes[0] == String.class) {
+                m.invoke(provider, "com.android.shell", "send_binder", null, bundle);
+                called = true;
+                break;
+            } else if (pTypes.length == 3 && pTypes[0] == String.class) {
+                m.invoke(provider, "send_binder", null, bundle);
                 called = true;
                 break;
             }
@@ -124,7 +128,6 @@ public class ServerMain {
         }
     }
 
-    // Android 9+ hides private framework APIs; this unlocks full reflection access
     private static void bypassHiddenApiRestrictions() {
         try {
             Method forName = Class.class.getDeclaredMethod("forName", String.class);
