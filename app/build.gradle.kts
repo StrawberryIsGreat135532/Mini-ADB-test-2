@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.minishizuku"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
@@ -59,4 +59,7 @@ dependencies {
 
     // Needed to generate the self-signed X.509 cert for ADB authentication
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
+
+    // Unlocks hidden Android APIs (Conscrypt.exportKeyingMaterial) for TLS pairing
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
 }
