@@ -1,29 +1,37 @@
 package com.example.minishizuku
 
 import android.content.Context
-import io.github.muntashirakon.adb.AdbConnection
-import io.github.muntashirakon.adb.AdbKeyPair
-import io.github.muntashirakon.adb.AdbStream
-import io.github.muntashirakon.adb.PairingClient
+import android.os.Build
+import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.ByteArrayInputStream
 import java.io.File
-import java.net.InetAddress
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.cert.Certificate
+import java.security.cert.CertificateFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Date
 import kotlin.concurrent.thread
 
 object LocalAdbManager {
 
-    private const val KEY_NAME = "local_adbkey"
+    @Volatile
+    private var manager: MiniAdbConnectionManager? = null
 
-    // 1. Get or generate persistent ADB keys inside your app's private storage
-    private fun getOrCreateKeyPair(context: Context): AdbKeyPair {
-        val privKey = File(context.filesDir, KEY_NAME)
-        val pubKey = File(context.filesDir, "$KEY_NAME.pub")
-        if (!privKey.exists() || !pubKey.exists()) {
-            AdbKeyPair.generate(privKey, pubKey)
+    private fun getManager(context: Context): MiniAdbConnectionManager {
+        return manager ?: synchronized(this) {
+            manager ?: MiniAdbConnectionManager(context.applicationContext).also {
+                manager = it
+            }
         }
-        return AdbKeyPair.read(privKey, pubKey)
     }
 
-    // 2. Pair with the device using the 6-digit code shown in Developer Options
     fun pair(
         context: Context,
         pairingPort: Int,
@@ -32,15 +40,8 @@ object LocalAdbManager {
     ) {
         thread {
             try {
-                val keyPair = getOrCreateKeyPair(context)
-                val client = PairingClient(
-                    InetAddress.getByName("127.0.0.1"),
-                    pairingPort,
-                    pairingCode,
-                    keyPair
-                )
-                val success = client.start()
-                if (success) {
+                val ok = getManager(context).pair("127.0.0.1", pairingPort, pairingCode)
+                if (ok) {
                     onResult(true, "Paired successfully!")
                 } else {
                     onResult(false, "Pairing failed. Check port and code.")
@@ -51,7 +52,6 @@ object LocalAdbManager {
         }
     }
 
-    // 3. Connect to the main Wireless Debugging port and launch our ServerMain
     fun startServer(
         context: Context,
         adbPort: Int,
@@ -59,34 +59,78 @@ object LocalAdbManager {
     ) {
         thread {
             try {
-                val keyPair = getOrCreateKeyPair(context)
-                val connection = AdbConnection.create(
-                    InetAddress.getByName("127.0.0.1"),
-                    adbPort,
-                    keyPair
-                )
-                // Connect with a 5-second timeout
-                connection.connect(5000)
+                val adb = getManager(context)
+                if (!adb.connect("127.0.0.1", adbPort)) {
+                    onResult(false, "Connection failed. Make sure Wireless Debugging is on and paired.")
+                    return@thread
+                }
 
-                // Get APK path dynamically
                 val apkPath = context.packageCodePath
-
-                // The command that launches our ServerMain via UID 2000
-                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain\n"
-
-                // Open interactive shell stream and send command
-                val stream: AdbStream = connection.openExec(cmd)
+                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain"
+                val stream = adb.openStream("shell:$cmd")
 
                 onResult(true, "Server started via on-device ADB!")
-                
-                // Keep reading output in background
-                val buffer = ByteArray(1024)
-                while (!stream.isClosed) {
-                    stream.read(buffer)
+
+                stream.openInputStream().use { input ->
+                    val buffer = ByteArray(1024)
+                    while (!stream.isClosed) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                    }
                 }
             } catch (e: Exception) {
                 onResult(false, "Connection error: ${e.message}")
             }
+        }
+    }
+
+    private class MiniAdbConnectionManager(context: Context) : AbsAdbConnectionManager() {
+        private val privKey: PrivateKey
+        private val cert: Certificate
+
+        init {
+            setApi(Build.VERSION.SDK_INT)
+            val identity = loadOrCreateIdentity(context)
+            privKey = identity.first
+            cert = identity.second
+        }
+
+        override fun getPrivateKey(): PrivateKey = privKey
+        override fun getCertificate(): Certificate = cert
+        override fun getDeviceName(): String = "MiniShizuku"
+
+        private fun loadOrCreateIdentity(context: Context): Pair<PrivateKey, Certificate> {
+            val keyFile = File(context.filesDir, "adb_priv.pk8")
+            val certFile = File(context.filesDir, "adb_cert.der")
+
+            if (keyFile.exists() && certFile.exists()) {
+                val keySpec = PKCS8EncodedKeySpec(keyFile.readBytes())
+                val privateKey = KeyFactory.getInstance("RSA").generatePrivate(keySpec)
+                val certificate = CertificateFactory.getInstance("X.509")
+                    .generateCertificate(ByteArrayInputStream(certFile.readBytes()))
+                return privateKey to certificate
+            }
+
+            val kpg = KeyPairGenerator.getInstance("RSA")
+            kpg.initialize(2048)
+            val keyPair = kpg.generateKeyPair()
+
+            val now = System.currentTimeMillis()
+            val start = Date(now - 86_400_000L)
+            val end = Date(now + 10L * 365 * 86_400_000L)
+            val subject = X500Name("CN=MiniShizuku")
+            val serial = BigInteger.valueOf(now)
+
+            val builder = JcaX509v3CertificateBuilder(
+                subject, serial, start, end, subject, keyPair.public
+            )
+            val signer = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
+            val certificate = JcaX509CertificateConverter().getCertificate(builder.build(signer))
+
+            keyFile.writeBytes(keyPair.private.encoded)
+            certFile.writeBytes(certificate.encoded)
+
+            return keyPair.private to certificate
         }
     }
 }
