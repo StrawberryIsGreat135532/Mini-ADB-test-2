@@ -1,6 +1,9 @@
 package com.example.minishizuku
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
@@ -49,10 +52,21 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnTest)
 
+        val btnCopy = Button(this).apply {
+            text = "Copy Log"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("MiniShizuku Log", logOutput.text))
+                Toast.makeText(this@MainActivity, "Copied log!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(btnCopy)
+
         val scrollView = ScrollView(this).apply { setPadding(0, 30, 0, 0) }
         logOutput = TextView(this).apply {
             textSize = 12f
             typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
         }
         scrollView.addView(logOutput)
         root.addView(scrollView)
@@ -104,7 +118,7 @@ class MainActivity : AppCompatActivity() {
                 logOutput.text = "Pairing with 127.0.0.1:$port..."
                 LocalAdbManager.pair(this, port, code) { _, msg ->
                     runOnUiThread {
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Done — check log", Toast.LENGTH_SHORT).show()
                         logOutput.text = msg
                     }
                 }
