@@ -95,36 +95,26 @@ public class ServerMain {
         Bundle bundle = new Bundle();
         bundle.putBinder("binder", binder);
 
-        boolean called = false;
-        for (Method m : provider.getClass().getMethods()) {
-            if (!m.getName().equals("call")) continue;
-            Class<?>[] pTypes = m.getParameterTypes();
-
-            if (pTypes.length == 5 && pTypes[0].getName().equals("android.content.AttributionSource")
-                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                AttributionSource source = new AttributionSource.Builder(Process.myUid())
-                        .setPackageName("com.android.shell")
-                        .build();
-                m.invoke(provider, source, authority, "send_binder", null, bundle);
-                called = true;
-                break;
-            } else if (pTypes.length == 5 && pTypes[0] == String.class) {
-                m.invoke(provider, "com.android.shell", authority, "send_binder", null, bundle);
-                called = true;
-                break;
-            } else if (pTypes.length == 4 && pTypes[0] == String.class) {
-                m.invoke(provider, "com.android.shell", "send_binder", null, bundle);
-                called = true;
-                break;
-            } else if (pTypes.length == 3 && pTypes[0] == String.class) {
-                m.invoke(provider, "send_binder", null, bundle);
-                called = true;
-                break;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12+ exact signature
+            AttributionSource source = new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell")
+                    .build();
+            Method call = provider.getClass().getMethod("call",
+                    AttributionSource.class, String.class, String.class, String.class, Bundle.class);
+            call.invoke(provider, source, authority, "send_binder", null, bundle);
+        } else {
+            try {
+                // Android 10–11 signature
+                Method call = provider.getClass().getMethod("call",
+                        String.class, String.class, String.class, String.class, Bundle.class);
+                call.invoke(provider, "com.android.shell", authority, "send_binder", null, bundle);
+            } catch (NoSuchMethodException e) {
+                // Android 9 and below signature
+                Method call = provider.getClass().getMethod("call",
+                        String.class, String.class, String.class, Bundle.class);
+                call.invoke(provider, "com.android.shell", "send_binder", null, bundle);
             }
-        }
-
-        if (!called) {
-            throw new NoSuchMethodException("Could not find matching call(...) method on IContentProvider");
         }
     }
 
