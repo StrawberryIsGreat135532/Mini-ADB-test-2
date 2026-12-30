@@ -48,9 +48,28 @@ class MainActivity : AppCompatActivity() {
 
         val btnTest = Button(this).apply {
             text = "3. Test: Run 'id' as Shell"
-            setOnClickListener { runTestCommand() }
+            setOnClickListener { runCommand("id && pm get-max-users") }
         }
         root.addView(btnTest)
+
+        val cmdInput = EditText(this).apply {
+            hint = "Paste any shell command (e.g. ServiceClock daemon)"
+            maxLines = 4
+        }
+        root.addView(cmdInput)
+
+        val btnRunCmd = Button(this).apply {
+            text = "Run Command"
+            setOnClickListener {
+                val cmd = cmdInput.text.toString().trim()
+                if (cmd.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Enter a command first", Toast.LENGTH_SHORT).show()
+                } else {
+                    runCommand(cmd)
+                }
+            }
+        }
+        root.addView(btnRunCmd)
 
         val btnCopy = Button(this).apply {
             text = "Copy Log"
@@ -155,15 +174,17 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun runTestCommand() {
+    private fun runCommand(cmd: String) {
         val service = ServerBridgeProvider.shellService
         if (service == null) {
             logOutput.text = "Server not connected yet!"
             return
         }
+        logOutput.text = "Running:\n$cmd"
         thread {
             val result = try {
-                service.exec("id && pm list packages | head -n 5")
+                val out = service.exec(cmd)
+                if (out.isBlank()) "Done (no output — background daemon should be running)." else out
             } catch (e: Exception) {
                 "Error: ${e.message}"
             }
