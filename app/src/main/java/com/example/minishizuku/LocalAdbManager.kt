@@ -46,8 +46,8 @@ object LocalAdbManager {
                 } else {
                     onResult(false, "Pairing failed. Check port and code.")
                 }
-            } catch (e: Exception) {
-                onResult(false, "Pairing error: ${e.message}")
+            } catch (e: Throwable) {
+                onResult(false, "Pairing error:\n${e.stackTraceToString().take(2500)}")
             }
         }
     }
@@ -66,20 +66,23 @@ object LocalAdbManager {
                 }
 
                 val apkPath = context.packageCodePath
-                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain"
+                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain 2>&1"
                 val stream = adb.openStream("shell:$cmd")
 
-                onResult(true, "Server started via on-device ADB!")
+                val sb = StringBuilder("Server command sent...\n")
+                onResult(true, sb.toString())
 
                 stream.openInputStream().use { input ->
                     val buffer = ByteArray(1024)
                     while (!stream.isClosed) {
                         val read = input.read(buffer)
                         if (read == -1) break
+                        sb.append(String(buffer, 0, read))
+                        onResult(true, sb.toString().takeLast(2500))
                     }
                 }
-            } catch (e: Exception) {
-                onResult(false, "Connection error: ${e.message}")
+            } catch (e: Throwable) {
+                onResult(false, "Connection error:\n${e.stackTraceToString().take(2500)}")
             }
         }
     }
