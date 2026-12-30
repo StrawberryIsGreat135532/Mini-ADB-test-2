@@ -26,6 +26,10 @@ object LocalAdbManager {
     @Volatile
     private var manager: MiniAdbConnectionManager? = null
 
+    @Volatile
+    var connected: Boolean = false
+        private set
+
     private fun getManager(context: Context): MiniAdbConnectionManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             HiddenApiBypass.addHiddenApiExemptions("L")
@@ -63,37 +67,51 @@ object LocalAdbManager {
         onResult: (Boolean, String) -> Unit
     ) {
         thread {
-            val sb = StringBuilder()
             try {
                 val adb = getManager(context)
                 if (!adb.connect("127.0.0.1", adbPort)) {
+                    connected = false
                     onResult(false, "Connection failed. Make sure Wireless Debugging is on and paired.")
                     return@thread
                 }
-
-                val apkPath = context.packageCodePath
-                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain 2>&1; echo EXIT=${'$'}?"
-                sb.append("Connected to ADB! Running:\n$cmd\n\n")
-                onResult(true, sb.toString())
-
-                val stream = adb.openStream("shell:$cmd")
-                try {
-                    stream.openInputStream().use { input ->
-                        val buffer = ByteArray(1024)
-                        while (!stream.isClosed) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            sb.append(String(buffer, 0, read))
-                            onResult(true, sb.toString().takeLast(2500))
-                        }
-                    }
-                } catch (_: IOException) {
-                    sb.append("\n[Stream ended]")
-                    onResult(true, sb.toString().takeLast(2500))
-                }
+                connected = true
+                val check = exec("id && pm get-max-users")
+                onResult(true, "Connected to ADB Shell!\n\n$check")
             } catch (e: Throwable) {
-                sb.append("\nConnection error:\n${e.stackTraceToString().take(2000)}")
-                onResult(false, sb.toString().takeLast(2500))
+                connected = false
+                onResult(false, "Connection error:\n${e.stackTraceToString().take(2500)}")
+            }
+        }
+    }
+
+    fun exec(command: String): String {
+        val adb = manager ?: return "Not connected yet — tap Button 2 first."
+        if (!connected) return "Not connected yet — tap Button 2 first."
+
+        val sb = StringBuilder()
+        var stream: io.github.muntashirakon.adb.AdbStream? = null
+        return try {
+            stream = adb.openStream("shell:$command")
+            try {
+                stream.openInputStream().use { input ->
+                    val buffer = ByteArray(1024)
+                    while (!stream.isClosed) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        sb.append(String(buffer, 0, read))
+                    }
+                }
+            } catch (_: IOException) {
+                // Normal end-of-stream in libadb-android
+            }
+            val out = sb.toString().trim()
+            if (out.isEmpty()) "Done (no output — command ran as shell)." else out.takeLast(2500)
+        } catch (e: Throwable) {
+            "Command error:\n${e.stackTraceToString().take(1500)}"
+        } finally {
+            try {
+                stream?.close()
+            } catch (_: Exception) {
             }
         }
     }
