@@ -27,7 +27,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusText = TextView(this).apply {
-            text = "Status: Server Disconnected"
+            text = "Status: Disconnected"
             textSize = 16f
             setTextColor(Color.RED)
             setPadding(0, 0, 0, 20)
@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(btnPair)
 
         val btnStart = Button(this).apply {
-            text = "2. Start MiniShizuku (No PC)"
+            text = "2. Connect ADB (No PC)"
             setOnClickListener { showStartDialog() }
         }
         root.addView(btnStart)
@@ -92,22 +92,9 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
-        ServerBridgeProvider.onConnectedListener = {
-            runOnUiThread {
-                val uid = ServerBridgeProvider.shellService?.uid
-                statusText.text = "Status: Connected! (Server UID: $uid)"
-                statusText.setTextColor(Color.parseColor("#008000"))
-            }
-        }
-        ServerBridgeProvider.onDisconnectedListener = {
-            runOnUiThread {
-                statusText.text = "Status: Server Disconnected"
-                statusText.setTextColor(Color.RED)
-            }
-        }
-
-        if (ServerBridgeProvider.shellService != null) {
-            ServerBridgeProvider.onConnectedListener?.invoke()
+        if (LocalAdbManager.connected) {
+            statusText.text = "Status: Connected! (Direct ADB UID 2000)"
+            statusText.setTextColor(Color.parseColor("#008000"))
         }
     }
 
@@ -146,6 +133,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    @SuppressLint("SetTextI18n")
     private fun showStartDialog() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -158,14 +146,21 @@ class MainActivity : AppCompatActivity() {
         layout.addView(portInput)
 
         AlertDialog.Builder(this)
-            .setTitle("Start Server")
+            .setTitle("Connect ADB")
             .setMessage("Enter the port shown under the Wireless Debugging switch (NOT the pairing popup)")
             .setView(layout)
-            .setPositiveButton("Start") { _, _ ->
+            .setPositiveButton("Connect") { _, _ ->
                 val port = portInput.text.toString().toIntOrNull() ?: return@setPositiveButton
                 logOutput.text = "Connecting to 127.0.0.1:$port..."
-                LocalAdbManager.startServer(this, port) { _, msg ->
+                LocalAdbManager.startServer(this, port) { ok, msg ->
                     runOnUiThread {
+                        if (ok) {
+                            statusText.text = "Status: Connected! (Direct ADB UID 2000)"
+                            statusText.setTextColor(Color.parseColor("#008000"))
+                        } else {
+                            statusText.text = "Status: Disconnected"
+                            statusText.setTextColor(Color.RED)
+                        }
                         logOutput.text = msg
                     }
                 }
@@ -175,19 +170,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runCommand(cmd: String) {
-        val service = ServerBridgeProvider.shellService
-        if (service == null) {
-            logOutput.text = "Server not connected yet!"
-            return
-        }
         logOutput.text = "Running:\n$cmd"
         thread {
-            val result = try {
-                val out = service.exec(cmd)
-                if (out.isBlank()) "Done (no output — background daemon should be running)." else out
-            } catch (e: Exception) {
-                "Error: ${e.message}"
-            }
+            val result = LocalAdbManager.exec(cmd)
             runOnUiThread {
                 logOutput.text = result
             }
