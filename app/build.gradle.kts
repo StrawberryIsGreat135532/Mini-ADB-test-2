@@ -13,8 +13,6 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -45,6 +43,8 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/INDEX.LIST"
             excludes += "/META-INF/io.netty.versions.properties"
+            excludes += "/META-INF/versions/**"
+            excludes += "/META-INF/DEPENDENCIES"
         }
     }
 }
@@ -53,4 +53,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
+
+    // Real Wireless Debugging ADB + TLS pairing library (JitPack)
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.0")
+
+    // Needed to generate the self-signed X.509 cert for ADB authentication
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.77")
 }
