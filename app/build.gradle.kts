@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("com.android.application") version "8.2.2"
+    id("org.jetbrains.kotlin.android") version "1.9.22"
 }
 
 android {
@@ -27,7 +27,6 @@ android {
         }
     }
 
-    // REQUIRED: Compiles the .aidl file into Java Binder code automatically
     buildFeatures {
         aidl = true
     }
@@ -41,7 +40,6 @@ android {
         jvmTarget = "17"
     }
 
-    // Prevents license/duplicate file packaging conflicts with BouncyCastle
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -52,14 +50,10 @@ android {
 }
 
 dependencies {
-    // Android UI & Core
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
 
-    // Pure-Kotlin ADB Client for Android (Localhost ADB over TLS)
     implementation("io.github.muntashirakon:adb:1.4.1")
-
-    // Cryptography engine required for Android 11+ TLS Wireless Pairing
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
 }
