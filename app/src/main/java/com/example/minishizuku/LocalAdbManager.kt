@@ -10,6 +10,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
@@ -62,6 +63,7 @@ object LocalAdbManager {
         onResult: (Boolean, String) -> Unit
     ) {
         thread {
+            val sb = StringBuilder()
             try {
                 val adb = getManager(context)
                 if (!adb.connect("127.0.0.1", adbPort)) {
@@ -70,23 +72,28 @@ object LocalAdbManager {
                 }
 
                 val apkPath = context.packageCodePath
-                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain 2>&1"
-                val stream = adb.openStream("shell:$cmd")
-
-                val sb = StringBuilder("Server command sent...\n")
+                val cmd = "CLASSPATH=$apkPath app_process /system/bin com.example.minishizuku.ServerMain 2>&1; echo EXIT=${'$'}?"
+                sb.append("Connected to ADB! Running:\n$cmd\n\n")
                 onResult(true, sb.toString())
 
-                stream.openInputStream().use { input ->
-                    val buffer = ByteArray(1024)
-                    while (!stream.isClosed) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        sb.append(String(buffer, 0, read))
-                        onResult(true, sb.toString().takeLast(2500))
+                val stream = adb.openStream("shell:$cmd")
+                try {
+                    stream.openInputStream().use { input ->
+                        val buffer = ByteArray(1024)
+                        while (!stream.isClosed) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            sb.append(String(buffer, 0, read))
+                            onResult(true, sb.toString().takeLast(2500))
+                        }
                     }
+                } catch (_: IOException) {
+                    sb.append("\n[Stream ended]")
+                    onResult(true, sb.toString().takeLast(2500))
                 }
             } catch (e: Throwable) {
-                onResult(false, "Connection error:\n${e.stackTraceToString().take(2500)}")
+                sb.append("\nConnection error:\n${e.stackTraceToString().take(2000)}")
+                onResult(false, sb.toString().takeLast(2500))
             }
         }
     }
