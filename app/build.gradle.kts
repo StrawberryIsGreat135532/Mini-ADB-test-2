@@ -58,5 +58,5 @@ dependencies {
     implementation("com.github.MuntashirAkon:libadb-android:3.1.0")
 
     // Needed to generate the self-signed X.509 cert for ADB authentication
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.77")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
 }
